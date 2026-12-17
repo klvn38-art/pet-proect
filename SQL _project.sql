@@ -1,5 +1,6 @@
 
---1.Метрики продаж и выручки  
+--1.Метрики продаж и выручки 
+
 --MOM абсолютная разница в деньгах 
 select 
 date_trunc('month',order_time::date) as month,
@@ -16,19 +17,18 @@ dense_rank() over (order by sum (total_usd) desc )
  group by date_trunc('month',order_time::date) 
  limit 10
  
- -- AOV  средний чек 
+ -- Средний чек (AOV)
  select
  round(sum(total_usd)::numeric/count(order_id ),2) as AOV
  from orders
- 
- 
+  
  --ARPPU средняя выручка на покупателя
  select 
  round(sum(total_usd) :: numeric/  count(distinct customer_id) ,2)as ARPPU
  from orders 
 
  
- --Процент от выручки по городам от общей выручки.
+ --Процент  выручки по городам от общей выручки.
   select 
     country,
     sum(total_usd)as revenue_country,
@@ -37,46 +37,37 @@ from orders
 group by country
 order by revenue_country desc; 
 
---Сравнение количество покупок со скидкой и без 
+--Сравнение количества заказов (С скидкой и без)
 
-select 
-count (order_id) filter (where discount_pct = 0 )as cnt_order_discount
- from orders
- union all
- select 
- count (order_id) filter (where discount_pct = 0 )*100/count (order_id)
- from orders 
- 
- select 
-count (order_id) filter (where discount_pct > 0 )as cnt_order_discount
- from orders
- union all
- select 
- count (order_id) filter (where discount_pct > 0 )*100/count (order_id)
- from orders 
+
+ SELECT
+    COUNT(order_id) FILTER (WHERE discount_pct = 0) AS orders_without_discount_cnt,
+    ROUND(COUNT(order_id) FILTER (WHERE discount_pct = 0) * 100.0 / COUNT(order_id), 2) AS orders_without_discount_pct,
+    COUNT(order_id) FILTER (WHERE discount_pct > 0) AS orders_with_discount_cnt,
+    ROUND(COUNT(order_id) FILTER (WHERE discount_pct > 0) * 100.0 / COUNT(order_id), 2) AS orders_with_discount_pct
+FROM orders;
  
  
  --2.Клиентские метрики
  
- --Общее количество уникальных покупателей 16268
+ --Общее количество уникальных покупателей - 16268
  select count (distinct customer_id) as cnt_unic_customer
  from orders 
  
- ---Доля успешных клиентов 81
+ ---Доля успешных клиентов - 81
  select 
  count(distinct customer_id)filter (where event_type='purchase')::numeric/(select  count(distinct customer_id)  from customers )*100 as v
  from  customers   
  join sessions  using  (customer_id) 
  join events   using  (session_id)
  
- --Повторные покупки -33580
+ --Кол-во повторных покупок-33580
  select count (* ) as repeat_users
   from orders 
     having count (customer_id )>1
 order by  repeat_users desc 
  
-
---Доля повторных покупок от всех покупателей. 
+--Доля повторных покупок от всех покупателей - 50.2 
 select 
    (select count(*) from ( select customer_id  from orders  group by customer_id  having count(order_id) > 1 ) as repeat_users)::numeric     
   / (select count(*) from customers)  * 100 as share_repeat_users;
@@ -118,8 +109,6 @@ FROM user_active
 GROUP BY cohort_date, active_date
 ORDER BY cohort_date, active_date;
 
-
-
 -- Retention month
 
 with first_order as(
@@ -153,6 +142,7 @@ round(count(*) * 100.0 / sum(count(*)) over(), 2) as share_orders_pct
 from orders 
 group  by device
 order by share_orders_pct desc;
+
 --Конверсия и выручка по источникам трафика
 select source, count(*) as orders, sum(total_usd) as revenue,
 round(count(*) * 100.0 / sum(count(*)) over(), 2) as share_source_pct
@@ -191,7 +181,8 @@ group by category
 order by margin_pct desc
 
 --6.Метрики трафика и воронки 
---Конверсия на каждом шаге воронки:
+
+ --Конверсия на каждом шаге воронки:
 
 WITH user_events AS (
     SELECT 
@@ -224,8 +215,7 @@ SELECT
     ROUND(SUM(step_4) * 100.0 / NULLIF(SUM(step_1), 0), 2) AS cr_view_to_purchase
 FROM funnel;
 
-
---Общая конверсия сайта (CR): доля сессий, которые закончились покупкой. -27.98
+--Общая конверсия сайта (CR): доля сессий, которые закончились покупкой - -27.98
 select round (count(distinct session_id ) filter (where event_type = 'purchase' )*100.0 / count(distinct session_id ),2) as CR_sessions
 from sessions
 join events using (session_id)
@@ -242,9 +232,6 @@ from step1
 
 
 
-select min(order_time),
-max(order_time)
-from orders o 
 
 
 SELECT COUNT(DISTINCT customer_id) FROM public.orders;
