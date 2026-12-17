@@ -61,11 +61,18 @@ FROM orders;
  join sessions  using  (customer_id) 
  join events   using  (session_id)
  
- --Кол-во повторных покупок-33580
- select count (* ) as repeat_users
-  from orders 
-    having count (customer_id )>1
-order by  repeat_users desc 
+ ---- Количество клиентов с повторными покупками-10045
+ WITH order_counts AS (
+    SELECT 
+        customer_id,
+        COUNT(order_id) AS orders_cnt
+    FROM orders
+    GROUP BY customer_id
+)
+SELECT 
+    COUNT(*) AS repeat_customers
+FROM order_counts
+WHERE orders_cnt > 1;
  
 --Доля повторных покупок от всех покупателей - 50.2 
 select 
@@ -215,27 +222,19 @@ SELECT
     ROUND(SUM(step_4) * 100.0 / NULLIF(SUM(step_1), 0), 2) AS cr_view_to_purchase
 FROM funnel;
 
---Общая конверсия сайта (CR): доля сессий, которые закончились покупкой - -27.98
+/*Общая конверсия сайта (CR): доля сессий, которые закончились покупкой - -27.98 */
 select round (count(distinct session_id ) filter (where event_type = 'purchase' )*100.0 / count(distinct session_id ),2) as CR_sessions
 from sessions
 join events using (session_id)
 
---Средняя глубина сессии: сколько событий в среднем совершает пользователь за один визит. -38
+/* Средняя глубина сессии: среднее число событий на одну сессию - 6 */
 with step1 as (
-select customer_id, count (event_id) as esers_event 
-from sessions
-join events using (session_id)
-group by customer_id
+select session_id,
+        COUNT(event_id) AS events_session
+    FROM sessions
+    JOIN events USING (session_id)
+    GROUP BY session_id
 )
-select round(avg(esers_event),2) as avg_session_depth
+select round(avg(events_session),2) as avg_events_session
 from step1 
 
-
-
-
-
-SELECT COUNT(DISTINCT customer_id) FROM public.orders;
-
-SELECT count(*) FROM public.orders;
-SELECT count(*) FROM public.order_items;
-SELECT count(*) FROM public.products;
