@@ -81,16 +81,21 @@ select
  
  ---RFM-анализ
 with agg as (
-select customer_id, max(order_time)as last_order,count(order_id) as cnt_order, sum(total_usd)as revenue
-from orders
-group by customer_id
+    select customer_id,
+           max(order_time) as last_order,
+           count(order_id) as cnt_order,
+           sum(total_usd) as revenue
+    from orders
+    group by customer_id
 )
 select customer_id,
-ntile (3) over (order by '2025.10.31'::date - last_order::date ) as r,
-ntile (3) over (order by cnt_order) as f,
-ntile (3) over (order by revenue ) as m 
+       ntile(3) over (
+           order by (select max(order_time)::date from orders) - last_order::date DESC
+       ) as r,
+       ntile(3) over (order by cnt_order) as f,
+       ntile(3) over (order by revenue) as m
 from agg
-order by r desc,f desc,m desc
+order by r desc, f desc, m desc;
 
 --LTV(когортный)
 with first_orders as (
@@ -223,17 +228,20 @@ SELECT
 FROM funnel;
 
 /*Общая конверсия сайта (CR): доля сессий, которые закончились покупкой - -27.98 */
-select round (count(distinct session_id ) filter (where event_type = 'purchase' )*100.0 / count(distinct session_id ),2) as CR_sessions
-from sessions
-join events using (session_id)
+select round(
+    count(distinct e.session_id) filter (where e.event_type = 'purchase') * 100.0
+    / count(distinct s.session_id), 2
+) as cr_sessions
+from sessions s
+left join events e using (session_id);
 
 /* Средняя глубина сессии: среднее число событий на одну сессию - 6 */
 with step1 as (
-select session_id,
-        COUNT(event_id) AS events_session
-    FROM sessions
-    JOIN events USING (session_id)
-    GROUP BY session_id
+    select s.session_id,
+           count(e.event_id) as events_session
+    from sessions s
+    left join events e using (session_id)
+    group by s.session_id
 )
-select round(avg(events_session),2) as avg_events_session
-from step1 
+select round(avg(events_session), 2) as avg_events_session
+from step1;
