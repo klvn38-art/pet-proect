@@ -1,7 +1,7 @@
 
 --1.Метрики продаж и выручки 
 
---MOM абсолютная разница в деньгах 
+--MOM: абсолютная разница выручки 
 select 
 date_trunc('month',order_time::date) as month,
 sum (total_usd) as revenue,
