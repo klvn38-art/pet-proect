@@ -104,46 +104,72 @@ from orders
 group by customer_id),
 cohort_size as (
 select 
-cohort_date, count (distinct customer_id) as chorort_user_cnt 
+cohort_date, count (distinct customer_id) as cohort_user_cnt 
 from first_orders
 group by cohort_date),
 user_active as (
 select customer_id, cohort_date,date_trunc('month',order_time::date) as active_date,total_usd
 from orders 
-join first_orders  using (customer_id))
+join first_orders  using (customer_id)),
+monthly as (
+    select cohort_date,
+           active_date,
+           count(distinct customer_id) as active_users,
+           sum(total_usd) as revenue
+    from user_active
+    group by cohort_date, active_date
+),cumulative as (
+    select cohort_date,
+           active_date,
+           sum(revenue) over (
+               partition by cohort_date
+               order by active_date
+               rows between unbounded preceding and current row
+           ) as cumulative_revenue
+    from monthly
+)
 SELECT 
     cohort_date,
     active_date,
-    COUNT(DISTINCT customer_id) AS active_users,
-    SUM(total_usd) AS revenue,
-    ROUND(SUM(total_usd)::numeric / COUNT(DISTINCT customer_id), 2) AS ltv
-FROM user_active
-GROUP BY cohort_date, active_date
-ORDER BY cohort_date, active_date;
+    cohort_user_cnt,
+    round(cumulative_revenue::numeric / cohort_user_cnt, 2) as ltv
+from cumulative 
+join cohort_size  using (cohort_date)
+order by cohort_date, active_date;
 
--- Retention month
-
-with first_order as(
-select customer_id, min(order_time):: date as cohort_date
-from orders
-group by customer_id
+- D7 Retention (строгий): доля клиентов когорты, совершивших покупку ровно на 7-й день после первой
+with first_order as (
+    select customer_id,
+           date_trunc('month', min(order_time)::date) as cohort_month
+    from orders
+    group by customer_id
 ),
-size_cohort as(
-select 
-cohort_date, count(distinct customer_id) as cohort_user
-from first_order
-group by cohort_date
+size_cohort as (
+    select cohort_month,
+           count(distinct customer_id) as cohort_user
+    from first_order
+    group by cohort_month
 ),
 life as (
-select customer_id,cohort_date, (order_time::date-cohort_date) as day_of_life
-from orders
-join first_order using(customer_id)) 
-select cohort_date,day_of_life, count(distinct customer_id) active_users,
-round (count(distinct customer_id)*100.0/cohort_user,2  ) retention_rate
-from life
-join size_cohort using (cohort_date)
-where day_of_life='30'
-group by cohort_date,day_of_life,cohort_user
+    select o.customer_id,
+           f.cohort_month,
+           (o.order_time::date - f.cohort_month::date) as day_of_life
+    from orders o
+    join first_order f using (customer_id)
+),
+d7 as (
+    select cohort_month,
+           count(distinct case when day_of_life = 7 then customer_id end) as active_d7
+    from life
+    group by cohort_month
+)
+select s.cohort_month,
+       s.cohort_user,
+       coalesce(d.active_d7, 0) as active_d7,
+       round(coalesce(d.active_d7, 0) * 100.0 / s.cohort_user, 2) as d7_retention
+from size_cohort s
+left join d7 d using (cohort_month)
+order by s.cohort_month;
 
 --4. Метрики по устройствам и каналам
 
