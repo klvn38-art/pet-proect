@@ -198,11 +198,14 @@ order by share_country_pct desc;
 --5. Товарные метрики 
 
 --Топ категорий по выручке и по марже (прибыли).
-select category, round(sum(unit_price_usd*quantity)::numeric,2)as revenue, round(sum(margin_usd*quantity)::numeric,2) as margin
-from order_items  
-JOIN products USING(product_id)
+select 
+    category,
+    round(sum(line_total_usd)::numeric, 2) as revenue,
+    round(sum(line_total_usd - cost_usd * quantity)::numeric, 2) as margin
+from order_items 
+join products  using (product_id)
 group by category
-order by revenue desc , margin desc 
+order by revenue desc, margin desc; 
 
 --Топ товаров по количеству продаж (штук) и по выручке.
 select name, sum(quantity) as sold , round(sum(unit_price_usd*quantity)::numeric,2)as revenue
