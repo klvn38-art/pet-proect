@@ -1,7 +1,6 @@
 
---1.Метрики продаж и выручки 
-
---MOM: абсолютная разница выручки 
+/* 1.Метрики продаж и выручки 
+  MOM: абсолютная разница выручки */
 select 
 date_trunc('month',order_time::date) as month,
 sum (total_usd) as revenue,
@@ -9,26 +8,30 @@ sum (total_usd)- lag(sum (total_usd)) over (order by date_trunc('month',order_ti
 from  orders 
 group by date_trunc('month',order_time::date) 
 
--- Топ-10 месяцев по выручке 
-select  date_trunc('month',order_time::date) as month,
-sum (total_usd) as revenue,
-dense_rank() over (order by sum (total_usd) desc ) 
+/*  Топ-10 месяцев по выручке */ 
+
+select   
+      date_trunc('month',order_time::date) as month,
+      sum (total_usd) as revenue,
+      dense_rank() over (order by sum (total_usd) desc ) AS rank_by_revenue
  from orders 
  group by date_trunc('month',order_time::date) 
- limit 10
+ order by revenue desc
+ limit 10 ;
  
- -- Средний чек (AOV)
+ /* Средний чек (AOV) */
+ 
  select
  round(sum(total_usd)::numeric/count(order_id ),2) as AOV
- from orders
+ from orders ;
   
- --ARPPU средняя выручка на покупателя
+ /*ARPPU: выручка на платящего клиента (за весь период) */
  select 
  round(sum(total_usd) :: numeric/  count(distinct customer_id) ,2)as ARPPU
  from orders 
 
  
- --Процент  выручки по городам от общей выручки.
+ /* Доля выручки по странам доставки*/
   select 
     country,
     sum(total_usd)as revenue_country,
@@ -37,8 +40,7 @@ from orders
 group by country
 order by revenue_country desc; 
 
---Сравнение количества заказов (С скидкой и без)
-
+/* Доля заказов со скидкой и без*/
 
  SELECT
     COUNT(order_id) FILTER (WHERE discount_pct = 0) AS orders_without_discount_cnt,
@@ -48,20 +50,21 @@ order by revenue_country desc;
 FROM orders;
  
  
- --2.Клиентские метрики
+ /*2.Клиентские метрики*/
  
- --Общее количество уникальных покупателей - 16268
- select count (distinct customer_id) as cnt_unic_customer
- from orders 
+ /*Количество уникальных покупателей */ 
+ select 
+ count (distinct customer_id) as cnt_unique_buyers
+ from orders; 
  
- ---Доля успешных клиентов - 81
+ /*Доля клиентов с покупкой - */
  select 
  count(distinct customer_id)filter (where event_type='purchase')::numeric/(select  count(distinct customer_id)  from customers )*100 as v
  from  customers   
  join sessions  using  (customer_id) 
  join events   using  (session_id)
  
- ---- Количество клиентов с повторными покупками-10045
+ /*Количество клиентов с повторными покупками (с более чем одним заказом)*/
  WITH order_counts AS (
     SELECT 
         customer_id,
@@ -74,12 +77,14 @@ SELECT
 FROM order_counts
 WHERE orders_cnt > 1;
  
---Доля повторных покупок от всех покупателей - 50.2 
+/*Доля повторных покупателей от всех покупателей*/
 select 
    (select count(*) from ( select customer_id  from orders  group by customer_id  having count(order_id) > 1 ) as repeat_users)::numeric     
   / (select count(*) from customers)  * 100 as share_repeat_users;
  
- ---RFM-анализ
+ /*RFM-анализ 
+ R:3 — самые свежие клиенты, 1 — самые давние */
+ 
 with agg as (
     select customer_id,
            max(order_time) as last_order,
@@ -97,47 +102,36 @@ select customer_id,
 from agg
 order by r desc, f desc, m desc;
 
---LTV(когортный)
-with first_orders as (
-select customer_id, date_trunc('month',min(order_time)::date) as cohort_date
-from orders 
-group by customer_id),
-cohort_size as (
-select 
-cohort_date, count (distinct customer_id) as cohort_user_cnt 
-from first_orders
-group by cohort_date),
-user_active as (
-select customer_id, cohort_date,date_trunc('month',order_time::date) as active_date,total_usd
-from orders 
-join first_orders  using (customer_id)),
-monthly as (
-    select cohort_date,
-           active_date,
-           count(distinct customer_id) as active_users,
-           sum(total_usd) as revenue
-    from user_active
-    group by cohort_date, active_date
-),cumulative as (
-    select cohort_date,
-           active_date,
-           sum(revenue) over (
-               partition by cohort_date
-               order by active_date
-               rows between unbounded preceding and current row
-           ) as cumulative_revenue
-    from monthly
-)
-SELECT 
-    cohort_date,
-    active_date,
-    cohort_user_cnt,
-    round(cumulative_revenue::numeric / cohort_user_cnt, 2) as ltv
-from cumulative 
-join cohort_size  using (cohort_date)
-order by cohort_date, active_date;
+/*LTV( по месяцам )*/
 
-- D7 Retention (строгий): доля клиентов когорты, совершивших покупку ровно на 7-й день после первой
+with first_orders as (
+    select customer_id,
+           date_trunc('month', min(order_time)::date) as cohort_date
+    from orders
+    group by customer_id
+),
+cohort_size as (
+    select cohort_date,
+           count(distinct customer_id) as cohort_user_cnt
+    from first_orders
+    group by cohort_date
+),
+revenue as (
+    select f.cohort_date,
+           sum(o.total_usd) as total_revenue
+    from orders o
+    join first_orders f using (customer_id)
+    group by f.cohort_date
+)
+select s.cohort_date,
+       s.cohort_user_cnt,
+       r.total_revenue,
+       round(r.total_revenue::numeric / s.cohort_user_cnt, 2) as ltv
+from cohort_size s
+join revenue r using (cohort_date)
+order by s.cohort_date;
+
+/* D7 Retention (строгий): доля клиентов когорты, совершивших покупку ровно на 7-й день после первой */
 with first_order as (
     select customer_id,
            date_trunc('month', min(order_time)::date) as cohort_month
@@ -171,11 +165,10 @@ from size_cohort s
 left join d7 d using (cohort_month)
 order by s.cohort_month;
 
---4. Метрики по устройствам и каналам
+/* 4. Метрики по устройствам и каналам
+Конверсия и выручка по типам устройств  */
 
---Конверсия и выручка по типам устройств 
-
-select device, count(*) as orders, sum(total_usd) as revenue,
+select device, count(*) as orders_cnt, sum(total_usd) as revenue,
 round(count(*) * 100.0 / sum(count(*)) over(), 2) as share_orders_pct
 from orders 
 group  by device
