@@ -166,7 +166,7 @@ left join d7 d using (cohort_month)
 order by s.cohort_month;
 
 /* 4. Метрики по устройствам и каналам
-Конверсия и выручка по типам устройств  */
+Доля заказов и выручки по устройствам  */
 
 select device, count(*) as orders_cnt, sum(total_usd) as revenue,
 round(count(*) * 100.0 / sum(count(*)) over(), 2) as share_orders_pct
@@ -174,45 +174,45 @@ from orders
 group  by device
 order by share_orders_pct desc;
 
---Конверсия и выручка по источникам трафика
+/*Доля заказов и выручки по источникам трафика*/
+
 select source, count(*) as orders, sum(total_usd) as revenue,
 round(count(*) * 100.0 / sum(count(*)) over(), 2) as share_source_pct
 from orders 
 group by source
 order by share_source_pct desc;
 
--- Сравнение активности и покупок по странам
+/*Доля заказов и выручки по странам доставки*/
 select country, count(*) as orders, sum(total_usd) as revenue,
 round(count(*) * 100.0 / sum(count(*)) over(), 2) as share_country_pct
 from orders 
 group by country
 order by share_country_pct desc;
 
---5. Товарные метрики 
-
---Топ категорий по выручке и по марже (прибыли).
+/* 5. Товарные метрики 
+Выручка и маржа по категориям */
 select 
     category,
-    round(sum(line_total_usd)::numeric, 2) as revenue,
-    round(sum(line_total_usd - cost_usd * quantity)::numeric, 2) as margin
+    round(sum(unit_price_usd  * quantity * (1 - discount_pct / 100.0))::numeric, 2) as revenue,
+    round(sum(unit_price_usd  * quantity * (1 - discount_pct / 100.0)
+        - cost_usd * quantity) ::numeric, 2) as margin
 from order_items 
+JOIN orders USING (order_id)
+JOIN products  USING (product_id)
+group by category
+order by revenue desc, margin desc;
+
+/*Топ товаров по количеству продаж (штук) и по выручке*/
+
+select 
+        name,
+    sum(quantity) as sold,
+    round(sum(unit_price_usd * quantity * (1 - discount_pct / 100.0))::numeric, 2) as revenue
+from order_items 
+join orders  using (order_id)
 join products  using (product_id)
-group by category
-order by revenue desc, margin desc; 
-
---Топ товаров по количеству продаж (штук) и по выручке.
-select name, sum(quantity) as sold , round(sum(unit_price_usd*quantity)::numeric,2)as revenue
-from order_items 
-JOIN products USING(product_id)
-group by name
-order by sold desc, revenue desc 
-
---Средняя маржинальность категорий.
-select category, round(sum(margin_usd*quantity)::numeric / sum(unit_price_usd*quantity)::numeric *100,2) as margin_pct
- from order_items  
-JOIN products USING(product_id)
-group by category
-order by margin_pct desc
+group by product_id, name
+order by sold desc, revenue desc;
 
 --6.Метрики трафика и воронки 
 
@@ -249,21 +249,21 @@ SELECT
     ROUND(SUM(step_4) * 100.0 / NULLIF(SUM(step_1), 0), 2) AS cr_view_to_purchase
 FROM funnel;
 
-/*Общая конверсия сайта (CR): доля сессий, которые закончились покупкой - -27.98 */
+/*Общая конверсия сайта (CR): доля сессий, которые закончились покупкой */
 select round(
-    count(distinct e.session_id) filter (where e.event_type = 'purchase') * 100.0
-    / count(distinct s.session_id), 2
+    count(distinct s.session_id) filter (where e.event_type = 'purchase') * 100.0
+    / count(distinct e.session_id), 2
 ) as cr_sessions
 from sessions s
 left join events e using (session_id);
 
-/* Средняя глубина сессии: среднее число событий на одну сессию - 6 */
+/* Средняя глубина сессии: среднее число событий на одну сессию  */
 with step1 as (
-    select s.session_id,
-           count(e.event_id) as events_session
-    from sessions s
-    left join events e using (session_id)
-    group by s.session_id
+    select session_id,
+           count(event_id) as events_session
+    from sessions 
+    left join events  using (session_id)
+    group by session_id
 )
 select round(avg(events_session), 2) as avg_events_session
 from step1;
