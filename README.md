@@ -41,3 +41,7 @@ Kaggle — E-commerce Transactions + Clickstream. CSV-файлы в репози
 - **PostgreSQL** — SQL-анализ: воронка, когорты, товарные метрики, сегменты.
 
 - **DataLens** — интерактивный дашборд.
+
+  ## Дашборт
+[Открыть интерактивный дашборт](https://datalens.yandex/ans2an8cdzeut?_share_link=public)).
+  
